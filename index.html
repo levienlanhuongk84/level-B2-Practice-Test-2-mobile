@@ -574,7 +574,7 @@ function renderStart() {
       $$('#pick .skill').forEach(card => { let any = false; $$('.pchips button', card).forEach(b => { const on = !!curAsg.parts[b.dataset.part]; b.classList.toggle('on', on); any = any || on; }); card.querySelector('input').checked = any; card.classList.toggle('off', !any); });
       mode = 'exam'; $$('#mode-seg button').forEach(x => x.classList.toggle('on', x.dataset.mode === 'exam')); modeNote();
       const ps = PARTS.filter(p => curAsg.parts[p.id]);
-      note.hidden = false; note.innerHTML = `Your teacher has set this test for class <b>${esc(curAsg.code)}</b>: ${ps.map(p => esc(p.id) + ' ' + p.min + '′').join(' · ')} (${ps.reduce((s, p) => s + p.min, 0)} min). Do the skills in any order; each skill has its own clock.`;
+      note.hidden = false; note.innerHTML = `Your teacher has set this test for class <b>${esc(curAsg.code)}</b>: ${ps.map(p => esc(p.id) + ' ' + p.min + '′').join(' · ')} (${ps.reduce((s, p) => s + p.min, 0)} min). ${foOrderNote(curAsg)}`;
     } else if (curAsg === 'closed') { note.hidden = false; note.textContent = 'This test is open only to the classes your teacher has set. Check your class.'; }
     else { note.hidden = true; }
     pickSum();
@@ -1180,7 +1180,7 @@ function gdFace(kind, who, part) {   // one photo, looking straight; resolves 'o
     const login = kind === 'login', box = $('#gd-box'), m = $('#gd-modal'); let timer = null, over = false;
     const done = GD.done = r => { if (over) return; over = true; clearInterval(timer); gdStopCam(); m.classList.remove('on'); box.innerHTML = ''; GD.busy = false; GD.done = null; res(r); };
     GD.busy = true; gdVeil(false); m.classList.add('on');
-    const small = '<p class="sm">Chỉ giáo viên và quản trị viên xem được, chỉ dùng để xác nhận người dự thi và chấm bài.</p>';
+    const small = '<p class="sm">Chỉ giáo viên và quản trị viên xem được, chỉ dùng để xác nhận người dự thi và chấm bài. AI (Google Gemini) chép lời và gợi ý điểm bài nói.</p>';
     async function cam() {
       let v = null;
       box.innerHTML = `<h2>Candidate verification</h2><div id="gd-cam"><video playsinline muted autoplay></video></div><div id="gd-msg">Look straight at the camera</div><p id="gd-err" role="alert"></p><button id="gd-go" disabled>Take photo</button>${login ? '<button class="gh" id="gd-no">Not now</button>' : '<p class="sm" style="margin:10px 0 0">The test clock is paused. <span id="gd-left"></span></p>'}`;
@@ -1294,9 +1294,14 @@ async function gdCheck() {
 /* ---------- free order: any skill first, back to any skill while it has time left ---------- */
 // Each skill has its own clock; it runs only while the student is in that skill. Nothing is sent before Submit (or the closing time).
 const FO_MOB = typeof TAB !== 'undefined';
+// The teacher may name the skill a class does first (Class assignments, field `first`): the others open when the student finishes it.
+function foOrder(a) { const f = a && a !== 'closed' && a.first, on = f && PLAN[f] && a.parts && partsOf(f).some(p => a.parts[p.id]); return on ? f : ''; }
+function foOrderNote(a) { const f = foOrder(a); return f ? 'Do ' + PLAN[f].label + ' first; the other skills open when you finish it. Each skill has its own clock.' : 'Do the skills in any order; each skill has its own clock.'; }
+const foFirst = () => { const f = fo().first; return f && !fo().free && S.skills.length > 1 && S.skills.includes(f) ? f : ''; };
+const foHeld = sk => { const f = foFirst(); return !!f && sk !== f; };
 const foOn = () => !!GD.url && S.status === 'running' && S.mode === 'exam';
 const foTotal = sk => skillMinutes(sk) * 60;
-function fo() { if (!S.fo) { S.fo = { used: {}, pi: {} }; S.skills.slice(0, S.si).forEach(k => { S.fo.used[k] = S.secTime[k] || 0; }); S.t0 = S.startedAt || (S.si || S.phase === 'run' ? S.secStart : 0) || Date.now(); } S.partDone = {}; return S.fo; }
+function fo() { if (!S.fo) { S.fo = { used: {}, pi: {}, first: foOrder(assignmentFor(S.sid)) }; S.skills.slice(0, S.si).forEach(k => { S.fo.used[k] = S.secTime[k] || 0; }); S.t0 = S.startedAt || (S.si || S.phase === 'run' ? S.secStart : 0) || Date.now(); } S.partDone = {}; return S.fo; }
 const foLeft = sk => Math.max(0, foTotal(sk) - (fo().used[sk] || 0)), foShut = sk => foLeft(sk) < 2;
 function foKeep(auto) {   // stop the clock of the open skill and remember where the student was
   const sk = curSkill(), p = curPart(), ta = gdTa(); if (ta && p && p.kind === 'writing') S.writing[p.id] = ta.value;
@@ -1309,7 +1314,13 @@ const foPlaying = () => curSkill() === 'listening' && !!AU && !AU.paused && !AU.
 async function foLeave(auto) {   // back to the list of skills
   if (S.phase === 'run') {
     if (!auto && foPlaying()) { foSay('The recording is playing. You can leave Listening when it ends.'); return false; }
-    const sk = curSkill(); clearInterval(tick); tick = null; foKeep(auto); await stopRec(); stopAudio();
+    const sk = curSkill();
+    if (sk === foFirst()) {
+      if (!auto && !(await ask('Finish ' + PLAN[sk].label + ' now? The other skills open. You can come back to ' + PLAN[sk].label + ' while it has time left.', 'Finish', 'Keep working'))) return false;
+      if (S.phase !== 'run' || S.status !== 'running' || curSkill() !== sk) return false;
+      fo().free = true;
+    }
+    clearInterval(tick); tick = null; foKeep(auto); await stopRec(); stopAudio();
     if (auto) foSay(PLAN[sk].label + ': time is up. Your answers are kept.');
     if (sk === 'speaking' && !S.gdEnd && !GD.busy && (auto || RECS.S3 || S.recS3)) { foMenu(); await new Promise(r => setTimeout(r, 400)); await gdPhoto('END'); }
     if (S.status !== 'running') return false;
@@ -1318,7 +1329,7 @@ async function foLeave(auto) {   // back to the list of skills
   foMenu(); window.scrollTo({ top: 0 }); return true;
 }
 async function foGo(i) {   // open a skill: the first time with its instructions, later straight where the student stopped
-  const sk = S.skills[i]; if (S.phase === 'run') { if (i === S.si) return; if (!(await foLeave(false))) return; }
+  const sk = S.skills[i]; if (foHeld(sk)) { foSay('Finish ' + PLAN[foFirst()].label + ' first.'); return; } if (S.phase === 'run') { if (i === S.si) return; if (!(await foLeave(false))) return; }
   if (foShut(sk)) { foSay('Time is up for ' + PLAN[sk].label + '.'); return; }
   S.si = i;
   if (!fo().used[sk]) { S.phase = 'intro'; save(); foNav(); _foIntro(); foTidy(); window.scrollTo({ top: 0 }); return; }
@@ -1332,8 +1343,8 @@ function foState(sk) {
 }
 function foMenu() {
   clearInterval(tick); tick = null; S.phase = 'menu'; fo(); save(); foNav();
-  const rows = S.skills.map((sk, i) => { const u = fo().used[sk] || 0, shut = foShut(sk); return `<div class="fo-row"><div><b>${PLAN[sk].label}</b><small>${foState(sk)}</small><small>${shut ? 'Time is up' : u ? mmss(foLeft(sk)) + ' left' : skillMinutes(sk) + ' min'}</small></div><button class="btn${u ? ' ghost' : ''}" data-fo="${i}" ${shut ? 'disabled' : ''}>${shut ? 'Closed' : u ? 'Continue' : 'Start'}</button></div>`; }).join('');
-  const dl = gdDeadline(S.sid), body = `<h2>Choose a skill</h2><p class="sub">Start with any skill. You can come back to a skill and check your answers while it has time left. Its clock stops when you leave it.${dl ? ' The test closes at <b>' + gdHm(dl) + '</b>.' : ''}</p>${rows}`;
+  const rows = S.skills.map((sk, i) => { const u = fo().used[sk] || 0, held = foHeld(sk), shut = foShut(sk) || held; return `<div class="fo-row"><div><b>${PLAN[sk].label}</b><small>${foState(sk)}</small><small>${held ? 'Opens after ' + PLAN[foFirst()].label : shut ? 'Time is up' : u ? mmss(foLeft(sk)) + ' left' : skillMinutes(sk) + ' min'}</small></div><button class="btn${u ? ' ghost' : ''}" data-fo="${i}" ${shut ? 'disabled' : ''}>${held ? 'Locked' : shut ? 'Closed' : u ? 'Continue' : 'Start'}</button></div>`; }).join('');
+  const dl = gdDeadline(S.sid), body = `<h2>Choose a skill</h2><p class="sub">${foFirst() ? 'Start with <b>' + PLAN[foFirst()].label + '</b>. The other skills open when you finish it.' : 'Start with any skill.'} You can come back to a skill and check your answers while it has time left. Its clock stops when you leave it.${dl ? ' The test closes at <b>' + gdHm(dl) + '</b>.' : ''}</p>${rows}`;
   if (FO_MOB) {
     document.body.classList.add('exam'); closeSheet();
     view.innerHTML = `<div class="xbar"><div class="top"><button class="icon-btn" id="btn-x" aria-label="Leave">${IC.x}</button><div class="lbl"><b>Your test</b><small>${esc(S.name)}</small></div></div></div><div class="xbody"><div class="card">${body}</div></div><div class="xfoot"><button class="go orange" style="flex:1" id="fo-submit">Submit the test</button></div>`;
@@ -1355,7 +1366,7 @@ document.addEventListener('click', e => { const b = e.target.closest && e.target
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('span[data-fo]') && foOn()) foGo(+e.target.dataset.fo); });
 function foTidy() {
   if (!foOn()) return;
-  $$('ul.rules li').forEach(li => { if (/set a time for each part/.test(li.textContent)) li.textContent = 'Go through the parts in any order. You can leave this skill and come back to it while it has time left.'; else if (/section closes/.test(li.textContent)) li.textContent = 'The clock starts when you press the button and stops when you leave this skill.'; });
+  $$('ul.rules li').forEach(li => { if (/set a time for each part/.test(li.textContent)) li.textContent = curSkill() === foFirst() ? 'Go through the parts in any order. When you finish this skill, the other skills open; you can come back while it has time left.' : 'Go through the parts in any order. You can leave this skill and come back to it while it has time left.'; else if (/section closes/.test(li.textContent)) li.textContent = 'The clock starts when you press the button and stops when you leave this skill.'; });
   const x = $('#btn-exit-intro'); if (x && !x.dataset.fo0) { const n = x.cloneNode(false); n.dataset.fo0 = 1; n.textContent = '← All skills'; n.onclick = () => foMenu(); x.replaceWith(n); }
   ['#btn-finish', '#btn-finish-top'].forEach(q => { const b = $(q); if (b && b.textContent !== 'All skills') b.textContent = 'All skills'; });
   const f = $('#finish-note'); if (f && /then finish the section/.test(f.textContent)) f.textContent = 'Record each part. Your recordings are sent to your teacher.';
@@ -1370,6 +1381,25 @@ if (FO_MOB) { const _run = renderRun; renderRun = function () { if (foOn() && S.
 else {
   const _sec = renderSection, _nav = renderSkillNav; renderSection = function () { if (foOn() && S.phase === 'menu') return foMenu(); if (foOn()) fo(); const r = _sec(); foTidy(); return r; };
   renderSkillNav = function () { if (!foOn()) return _nav(); $('#sk-nav').innerHTML = S.skills.map((sk, i) => `<span role="button" tabindex="0" data-fo="${i}" class="${S.phase !== 'menu' && i === S.si ? 'cur' : fo().used[sk] ? 'done' : ''}">${PLAN[sk].label}</span>`).join(''); };
+}
+
+/* ---------- staff: which skill a class does first (Class assignments) ---------- */
+if (!FO_MOB && GD.url) {
+  const fRow = addAssignRow, fCollect = collectAssign, fLive = renderAssignLive, fHints = assignHints;
+  const fSync = row => { const s = $('.as-first', row); if (!s) return; $$('option', s).forEach(o => { if (o.value) o.disabled = !partsOf(o.value).some(p => { const c = $('input[data-p="' + p.id + '"]', row); return c && c.checked; }); }); if (s.value && s.selectedOptions[0].disabled) s.value = ''; };
+  addAssignRow = function (r) {
+    fRow(r); const row = $$('#as-rows .as-row').pop(); if (!row) return;
+    const d = document.createElement('div'); d.className = 'field'; d.style.cssText = 'margin:10px 0 0;max-width:460px';
+    d.innerHTML = `<label>Students do this skill first<select class="sel as-first" style="display:block;width:100%;margin-top:4px"><option value="">Any order (students choose)</option>${SKILLS.map(k => `<option value="${k}">${PLAN[k].label} first, then any order</option>`).join('')}</select></label>`;
+    $('.as-grid', row).after(d); const s = $('.as-first', row); s.value = (r && PLAN[r.first]) ? r.first : ''; s.disabled = row.classList.contains('as-locked'); fSync(row);
+  };
+  assignHints = function () { $$('#as-rows .as-row').forEach(fSync); return fHints.apply(this, arguments); };
+  collectAssign = function () {
+    const out = fCollect.apply(this, arguments), els = $$('#as-rows .as-row');
+    out.rows.forEach(r => { const el = els.find(x => $('.as-code', x).value.trim() === r.code), s = el && $('.as-first', el); if (s && s.value && foOrder({ first: s.value, parts: r.parts })) r.first = s.value; });
+    return out;
+  };
+  renderAssignLive = function () { fLive.apply(this, arguments); const rows = ((SET.assign || {}).rows) || []; $$('#as-live li').forEach((li, i) => { if (rows[i]) li.append(' · ' + (foOrder(rows[i]) ? PLAN[rows[i].first].label + ' first' : 'any order')); }); };
 }
 
 if (GD.url) {
@@ -1409,6 +1439,109 @@ function gdCard() {
   if ($('#gd-del')) $('#gd-del').onclick = async () => { if (!(await ask('Delete every identity photo of this test? Recordings and marks stay. This cannot be undone.', 'Delete photos'))) return; const j = await post({ action: 'delete_photos' }); $('#gd-info').textContent = j.ok ? j.deleted + ' photos deleted' : 'Failed: ' + j.error; if (j.ok) load(); };
 }
 if (typeof isStaff === 'function') setInterval(gdCard, 1500);
+
+/* ---------- a Speaking recording stops by itself: other tab, other part, scrolled out of view, page hidden, another recording started ---------- */
+const spRec = a => a && a.tagName === 'AUDIO' && /^blob:|\/mt-private\//.test(a.currentSrc || a.src || '');
+const spStop = but => $$('audio').forEach(a => { if (a !== but && spRec(a) && !a.paused) a.pause(); });
+const spEye = window.IntersectionObserver ? new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && !e.target.paused) e.target.pause(); })) : null;
+document.addEventListener('play', e => { if (!spRec(e.target)) return; spStop(e.target); if (spEye) { spEye.unobserve(e.target); spEye.observe(e.target); } }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) spStop(); });
+
+/* ---------- staff: AI transcript and AI marks of Speaking (edge function mt-speak). Suggestions only: nothing is saved until a teacher approves ---------- */
+if (!FO_MOB && GD.url && typeof openGrade === 'function') {
+  const SP = { url: GD.url.replace(/mt-guard$/, 'mt-speak'), rows: null, off: false, err: '', timer: null };
+  const spCR = [['grammar', 'Ngữ pháp', 'Grammar'], ['vocabulary', 'Từ vựng', 'Vocabulary'], ['pronunciation', 'Phát âm', 'Pronunciation'], ['fluency', 'Độ trôi chảy', 'Fluency'], ['content', 'Nội dung và liên kết', 'Content and linking']];
+  const spTitle = k => TEST.speaking['p' + k[1]].title;
+  const spKey = r => r.clientId + '|' + r.submittedAt, spParts = r => gradeParts(r, 'speaking').filter(x => x !== 'S0');
+  const spOf = r => Object.fromEntries((SP.rows || []).filter(x => spKey(x) === spKey(r)).map(x => [x.part, x]));
+  const spPost = o => fetch(SP.url, { method: 'POST', body: JSON.stringify(Object.assign({ test: CONFIG.TEST_ID, user: A.name, password: A.password }, o)) }).then(r => r.json());
+  const spLoad = async () => {
+    SP.err = '';
+    try { const j = await spPost({ action: 'list' }); if (j.ok) { SP.rows = j.rows; SP.off = false; } else if (j.error === 'not set for this test') SP.off = true; else SP.err = j.error || 'error'; } catch (e) { SP.err = e.message || 'error'; }
+  };
+  const spOk = x => !!(x && x.status === 'done' && x.result && x.result.mark !== null && x.result.mark !== undefined);
+  const spWait = x => !!x && (x.status === 'wait' || x.status === 'work');
+  const spText = (r, o) => {   // the feedback the student reads once a teacher has approved it (6000 characters at most, transcript last)
+    const ids = spParts(r).filter(k => spOk(o[k])), b = ['Chấm theo 5 tiêu chí bài nói VSTEP bậc 3–5 (mỗi tiêu chí 0–10). AI gợi ý, giáo viên duyệt.'];
+    ids.forEach(k => {
+      const x = o[k].result;
+      b.push('\n' + spTitle(k) + ' · ' + x.mark + '/' + MAXM[k] + '\n' + spCR.map(c => c[1] + ' ' + x.scores[c[0]]).join(' · '), x.comment);
+      if ((x.strengths || []).length) b.push('Điểm mạnh: ' + x.strengths.join(' '));
+      if ((x.fixes || []).length) b.push('Cần cải thiện: ' + x.fixes.join(' '));
+      if ((x.issues || []).length) b.push('Lỗi cần sửa:\n' + x.issues.map(i => '• “' + i.quote + '” → ' + i.fix + (i.message ? ' (' + i.message + ')' : '')).join('\n'));
+    });
+    const t = b.filter(Boolean).join('\n').slice(0, 5900), room = 5900 - t.length, tr = ids.map(k => '\nBản chép lời ' + spTitle(k) + ':\n' + o[k].result.transcript).join('\n');
+    return t + (tr.length < room ? '\n' + tr : room > 400 ? '\n' + tr.slice(0, room - 2) + '…' : '');
+  };
+  const spPart = (k, x) => {
+    const head = `<h4 style="margin:16px 0 4px">${esc(spTitle(k))}</h4>`;
+    if (!x) return head + '<p class="sub" style="margin:0">No recording was received for this part.</p>';
+    const v = x.result, au = x.url ? `<audio controls preload="none" src="${esc(x.url)}" style="width:100%"></audio>` : '';
+    if (!v) return head + au + `<p class="sub" style="margin:4px 0 0">${x.status === 'fail' ? 'The AI could not mark this recording: ' + esc(x.error) : x.status === 'work' ? 'The AI is listening to this recording…' : x.error ? 'Waiting: ' + esc(x.error) : 'Waiting for the AI…'}</p>`;
+    let tr = esc(v.transcript || '(nothing heard)');
+    (v.issues || []).forEach(i => { const q = esc(i.quote), n = tr.toLowerCase().indexOf(q.toLowerCase()); if (n >= 0 && !/<mark[^>]*>[^<]*$/.test(tr.slice(0, n)) && !/<[^>]*$/.test(tr.slice(0, n))) tr = tr.slice(0, n) + `<mark title="${esc(i.fix)}">` + tr.slice(n, n + q.length) + '</mark>' + tr.slice(n + q.length); });
+    const chips = v.speech ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"><span class="chip gd">AI ${v.mark} / ${MAXM[k]}</span>${spCR.map(c => `<span class="chip mu">${c[2]} ${v.scores[c[0]]}/10</span>`).join('')}<span class="chip mu">${v.words} words · ${mmss(v.sec)}${v.wpm ? ' · ' + v.wpm + ' words/min' : ''}</span></div>` : '<p><span class="chip or">No English speech heard: listen and mark it yourself</span></p>';
+    const why = v.speech ? `<details><summary>Why these bands</summary><ul style="margin:6px 0 0;padding-left:20px">${spCR.map(c => `<li><b>${c[1]} ${v.scores[c[0]]}:</b> ${esc((v.evidence || {})[c[0]] || '')}</li>`).join('')}${(v.issues || []).map(i => `<li>“${esc(i.quote)}” → ${esc(i.fix)}${i.message ? ' (' + esc(i.message) + ')' : ''}</li>`).join('')}</ul></details>` : '';
+    return head + au + chips + `<details${v.speech ? ' open' : ''}><summary>AI transcript</summary><div class="usertext" style="margin-top:6px">${tr}</div></details>` + why;
+  };
+  const spBox = () => {
+    const h = $('#sp-box'); if (!h || !GR) return; const r = GR, ids = spParts(r), o = spOf(r); if (SP.off) { h.remove(); return; }
+    if ($$('audio', h).some(a => !a.paused)) return;   // never redraw under a recording that is being played
+    const ok = ids.filter(k => spOk(o[k])), sig = JSON.stringify([SP.err, ids.map(k => o[k] && [o[k].guard, o[k].status, o[k].error, (o[k].result || {}).at])]); if (h.dataset.sig === sig) return; h.dataset.sig = sig;
+    h.innerHTML = SP.err ? `<p class="sub">Could not load the recordings: ${esc(SP.err)}</p>` : ids.map(k => spPart(k, o[k])).join('')
+      + `<div class="grade-actions" style="margin:12px 0 4px"><button class="btn" id="sp-use"${ok.length ? '' : ' disabled'}>Use the AI marks</button><button class="btn ghost" id="sp-again"${ids.some(k => o[k]) ? '' : ' disabled'}>Run the AI again</button></div><p class="sub" style="margin:0 0 10px;font-size:13px">The AI marks each part on the five VSTEP Speaking criteria (0–10 each, averaged, then turned into the marks of the part). It can mishear: listen before you approve, above all for pronunciation. Students see nothing from here until you save.</p>`;
+    if ($('#sp-use')) $('#sp-use').onclick = async () => {
+      const f = $('#gf-S'); if (f.value.trim() && !(await ask('Feedback on Speaking already exists. Replace it with the AI suggestion?', 'Replace'))) return;
+      ok.forEach(k => { const el = $('#g-' + k); if (el) el.value = o[k].result.mark; }); f.value = spText(r, o); $('#view-body').dispatchEvent(new Event('input'));
+      gradeStatus('AI marks for ' + ok.join(', ') + ' filled in. Check them, then press Save marks.', 'ok');
+    };
+    if ($('#sp-again')) $('#sp-again').onclick = async () => {
+      const j = await spPost({ action: 'again', clientId: r.clientId, submittedAt: r.submittedAt }).catch(e => ({ error: e.message }));
+      gradeStatus(j.ok ? 'Sent to the AI again. The new result appears here in a minute or two.' : 'Could not send: ' + (j.error || 'error'), j.ok ? 'ok' : 'err'); await spLoad(); if (GR === r) spBox();
+    };
+  };
+  const _grade = openGrade;
+  openGrade = function () {
+    spStop(); _grade.apply(this, arguments); const r = GR, g = $('#g-S1') || $('#g-S2') || $('#g-S3'); clearInterval(SP.timer); if (!r || !g || SP.off) return;
+    const h = document.createElement('div'); h.id = 'sp-box'; h.innerHTML = '<p class="sub">Loading the recordings…</p>'; g.closest('.grade-row').before(h); if (SP.rows) spBox();
+    spLoad().then(() => { if (GR === r) spBox(); });
+    SP.timer = setInterval(() => { if (GR !== r || $('#view-modal').hidden) { clearInterval(SP.timer); return; } if (Object.values(spOf(r)).some(spWait)) spLoad().then(() => { if (GR === r) spBox(); }); }, 15000);
+  };
+  // every attempt at once: only those with all recordings marked by the AI, no Speaking mark yet, and Writing already marked
+  const spNo = (r, k) => { const m = ((r.grading || {}).marks || {})[k]; return m === null || m === undefined || m === ''; };
+  const spReady = () => RAW.filter(r => { const ids = spParts(r), o = spOf(r); return ids.length && ids.every(k => spOk(o[k]) && spNo(r, k)) && gradeParts(r, 'writing').every(k => !spNo(r, k)); });
+  let spRun = null;
+  const spDraw = () => {
+    const c = $('#sp-card'); if (!c) return; if (SP.off) { c.remove(); return; } if (!SP.rows) { $('#sp-info').textContent = SP.err ? 'Could not load: ' + SP.err : ''; return; }
+    const L = RAW.filter(r => spParts(r).length), n = { done: 0, wait: 0, fail: 0 }; SP.rows.forEach(x => n[x.status === 'done' ? 'done' : x.status === 'fail' ? 'fail' : 'wait']++);
+    const why = (SP.rows.find(x => spWait(x) && x.error) || {}).error;
+    $('#sp-info').textContent = SP.err ? 'Could not load: ' + SP.err : `${n.done} recordings marked by the AI · ${n.wait} waiting${why ? ' (' + why + ')' : ''}${n.fail ? ' · ' + n.fail + ' failed' : ''}`;
+    const b = $('#sp-all'), k = spReady().length; b.textContent = spRun ? '■ Stop' : 'Approve the AI marks (' + k + ')'; b.disabled = !spRun && !k;
+    const cell = (r, o, p) => !spParts(r).includes(p) ? '' : !o[p] ? 'no recording' : spOk(o[p]) ? o[p].result.mark + '/' + MAXM[p] : o[p].status === 'done' ? 'no speech' : o[p].status === 'fail' ? 'failed' : 'waiting';
+    $('#sp-list').innerHTML = L.length ? `<div style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Name</th><th>Class</th><th>Part 1</th><th>Part 2</th><th>Part 3</th><th>Saved marks</th><th></th></tr></thead><tbody>${L.map(r => { const o = spOf(r); return `<tr><td>${esc(r.name)}</td><td>${esc(r.sid || '')}</td>${['S1', 'S2', 'S3'].map(p => `<td>${cell(r, o, p)}</td>`).join('')}<td>${spParts(r).map(p => spNo(r, p) ? '—' : r.grading.marks[p]).join(' + ')}</td><td><button class="btn ghost sm" data-sp="${RAW.indexOf(r)}">Listen and mark</button></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="sub">No submitted attempt with Speaking yet.</p>';
+  };
+  const spCard = () => {
+    const at = $('#gd-card'); if (!at || !gdStaff() || SP.off || $('#sp-card')) return;
+    const c = document.createElement('div'); c.className = 'card'; c.id = 'sp-card';
+    c.innerHTML = `<h2 style="margin:0">AI marking of Speaking</h2><p class="sub">A few minutes after a student submits, the AI writes down each recording and suggests marks on the five VSTEP Speaking criteria: grammar, vocabulary, pronunciation, fluency, content. Students see these marks only after a teacher approves them.</p><div class="lv-ctl"><button class="btn" id="sp-load">Load</button><button class="btn ghost" id="sp-all" disabled>Approve the AI marks</button><span class="sub" id="sp-info"></span></div><div id="sp-list"></div>`;
+    at.after(c); $('#sp-load').onclick = async () => { $('#sp-info').textContent = 'Loading…'; await spLoad(); spDraw(); };
+    $('#sp-list').onclick = e => { const b = e.target.closest('[data-sp]'); if (b) openGrade(+b.dataset.sp); };
+    $('#sp-all').onclick = async () => {
+      if (spRun) { spRun.stop = true; return; } const L = spReady(); if (!L.length) return;
+      if (!(await ask(`Save the AI Speaking marks and feedback for ${L.length} attempt${L.length === 1 ? '' : 's'} as they are? Students whose results are already released see them at once. Attempts with a missing recording, no speech or Writing not marked yet are left for you.`, 'Approve'))) return;
+      spRun = { stop: false }; const me = spRun; let ok = 0, bad = 0; spDraw();
+      for (const r of L) {
+        if (me.stop) break; const g = r.grading || {}, m = g.marks || {}, f = g.feedback || {}, o = spOf(r), marks = {};
+        ['W1', 'W2', 'S1', 'S2', 'S3'].forEach(k => { marks[k] = m[k] === undefined ? null : m[k]; }); spParts(r).forEach(k => { marks[k] = o[k].result.mark; });
+        try { const j = await api('grade', { clientId: r.clientId, submittedAt: r.submittedAt, marks, feedback: { W1: f.W1 || '', W2: f.W2 || '', S: spText(r, o), general: f.general || '' }, criteria: f.criteria || {} }); if (!j.ok) throw new Error(j.error); r.grading = j.grading; ok++; } catch (e) { bad++; }
+        $('#sp-info').textContent = ok + ' of ' + L.length + ' saved' + (bad ? ', ' + bad + ' failed' : '');
+      }
+      spRun = null; renderSubs(); spDraw(); $('#sp-info').textContent = ok + ' saved' + (bad ? ', ' + bad + ' failed: press the button again for those' : '') + '.';
+    };
+    if (SP.rows) spDraw();
+  };
+  setInterval(spCard, 1500);
+}
 
 /* ---------------- boot ---------------- */
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { stopAudio(); const p = curPart(); if (S.status === 'running' && p && p.kind === 'listening' && document.body.classList.contains('exam')) renderAudio(p); return; } if (document.visibilityState === 'visible') { S.lastTick = Date.now(); if (S.pending && CONFIG.API_URL) send(); if (S.status === 'running' && S.phase === 'run' && document.body.classList.contains('exam')) keepAwake(); } });
