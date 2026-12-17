@@ -830,9 +830,9 @@ function startTimer() {
     const now = Date.now(), p = curPart(); if (!p) return;
     if (document.visibilityState === 'visible') { const d = Math.min(5, (now - (S.lastTick || now)) / 1000); S.partTime[p.id] = (S.partTime[p.id] || 0) + d; }
     S.lastTick = now;
-    const elapsed = (now - S.secStart) / 1000, left = S.secDur - elapsed, exam = S.mode === 'exam', t = $('#timer');
+    const elapsed = (now - S.secStart) / 1000, left = Math.min(S.secDur, S.secDur - elapsed), exam = S.mode === 'exam', t = $('#timer');
     if (t) { $('#timer-v').textContent = exam ? mmss(Math.max(0, left)) : mmss(elapsed); t.className = 'timer' + (exam ? (left <= 60 ? ' danger' : left <= 300 ? ' warn' : '') : (left < 0 ? ' warn' : '')); }
-    const pg = $('#prog'); if (pg) pg.style.width = Math.min(100, elapsed / S.secDur * 100) + '%';
+    const pg = $('#prog'); if (pg) pg.style.width = Math.max(0, Math.min(100, elapsed / S.secDur * 100)) + '%';
     if (Math.floor(elapsed) % 5 === 0) save();
     if (exam && left <= 0) { stopTimer(); finishSection(true); return; }
     if (exam && S.assign && !S.partDone[p.id] && (S.partTime[p.id] || 0) >= p.min * 60 && !(p.kind === 'listening' && audioLive(p.id))) closePart(p);
@@ -1014,7 +1014,7 @@ function liveSnap() {
   if (S.status !== 'running') return null;
   const run = S.phase === 'run', p = run ? curPart() : null;
   const stage = !S.liveId ? 'start' : LIVE.waiting ? 'wait' : run ? 'run' : 'intro';
-  return { stage, skill: curSkill() || '', part: p ? p.id : '', left: run && S.mode === 'exam' ? Math.round(S.secDur - (Date.now() - S.secStart) / 1000) : null };
+  return { stage, skill: curSkill() || '', part: p ? p.id : '', left: run && S.mode === 'exam' ? Math.round(Math.min(S.secDur, S.secDur - (Date.now() - S.secStart) / 1000)) : null };
 }
 async function liveSend(force) {
   if (!CONFIG.API_URL || !S.name) return;
@@ -1058,7 +1058,7 @@ async function liveCheckGate() {
   if (!r.openAt) { liveWaitScreen(true); LIVE.waitT = setTimeout(liveCheckGate, 5000 + Math.random() * 4000); return; }
   LIVE.waiting = false;
   if (!r.shared) { liveSend(true); return _liveRenderIntro(); }
-  const openAt = new Date(r.openAt).getTime() - LIVE.off, total = skillMinutes('listening') * 60;
+  const openAt = new Date(r.openAt).getTime() - LIVE.off + GD_LEAD, total = skillMinutes('listening') * 60;
   S.liveL = { shared: true, openAt }; S.phase = 'run'; S.secStart = openAt; S.secDur = total; S.pi = 0; S.lastTick = Date.now(); save();
   keepAwake(); renderRun(); liveSend(true);
   if (Date.now() - openAt >= total * 1000) finishSection(true);
@@ -1109,6 +1109,21 @@ body.gd-on #gd-wm{display:block}
   while (d.firstChild) document.body.appendChild(d.firstChild); })();
 
 /* ---------- closing time ---------- */
+/* ---------- classroom recordings: the clock starts with the sound (teacher, 17/12/2026) ---------- */
+// Start = students are let in, then GD_LEAD ms later the recording and every clock of the class begin together. The sound is loaded before the class is let in.
+const GD_LEAD = 15000;
+async function gdReady(p) {   // called from the teacher's click: the browser then lets this sound play later by itself
+  if (!p) return false; const a = new Audio(p.src.audio); a.preload = 'auto'; a.volume = 0; GD.why = 'The recording did not load, so nothing has started and no clock is running. Check the internet and press the button again.';
+  const can = new Promise(r => { a.addEventListener('canplaythrough', () => r(true), { once: true }); a.addEventListener('error', () => r(false), { once: true }); setTimeout(() => r(a.readyState >= 3), 25000); });
+  const started = a.play().then(() => true, e => { if (e.name === 'NotAllowedError') GD.why = 'The browser blocked the sound, so nothing has started and no clock is running. Allow sound for this page and press the button again.'; return false; });
+  const ok = (await can) && (await Promise.race([started, new Promise(r => setTimeout(() => r(false), 8000))])); a.pause(); try { a.currentTime = 0; } catch (e) {} a.volume = 1; GD.au = ok ? { src: p.src.audio, a } : null; return ok;
+}
+function gdTake(src) { const g = GD.au; GD.au = null; return g && g.src === src ? g.a : new Audio(src); }
+function gdCountdown() {
+  const c = LIVE.code, at = new Date((LIVE.cfg[c] || {}).openAt).getTime() - LIVE.off + GD_LEAD; livePause(); LIVE.au = null; LIVE.ai = -1; LIVE.list = liveParts(); GD.cd = at;
+  GD.cdT = setInterval(() => { if (Date.now() >= at) livePlay(0); else liveTick(); }, 100);
+}
+
 /* ---------- several classes at the same time (teacher, 17/12/2026) ---------- */
 // every assigned class whose closing time has not passed is in the Class / ID list; when all are closed the last one stays (results and marks)
 function gdClasses() { const rows = (((SET || {}).assign || {}).rows) || [], open = rows.filter(r => { const d = gdDeadline(r.code); return !d || gdNow() < d; }).map(r => r.code); return open.length ? open : rows.slice(-1).map(r => r.code); }
