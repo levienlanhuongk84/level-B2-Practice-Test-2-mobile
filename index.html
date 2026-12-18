@@ -1593,6 +1593,37 @@ if (!FO_MOB && GD.url && typeof openGrade === 'function') {
   setInterval(spCard, 1500);
 }
 
+/* ---- Class assignments: a save never removes a class someone else added (teacher, 18/12/2026) ----
+   Before saving, the page reads the classes on the server and merges three lists by class code: what this page loaded (base),
+   what is on screen now (mine) and what is on the server now (theirs). A class added or changed by another teacher or tab is kept;
+   a class removed on this page is removed; a class changed on this page is saved as changed. If the server cannot be read, nothing is saved. */
+if (CONFIG.API_URL && typeof fillAssign === 'function' && typeof collectAssign === 'function') {   // computer page only: the phone app has no Class assignments card
+  const asK = c => String(c || '').trim().toUpperCase(), asClone = a => JSON.parse(JSON.stringify(a || []));
+  let asBase = asClone(((SET.assign || {}).rows) || []);
+  const asSame = (mine, old) => !!old && Object.keys(mine).every(k => JSON.stringify(mine[k]) === JSON.stringify(old[k]));
+  const asMerge = (mine, theirs) => {
+    const B = {}, T = {}, M = {}; asBase.forEach(r => { B[asK(r.code)] = r; }); theirs.forEach(r => { T[asK(r.code)] = r; }); mine.forEach(r => { M[asK(r.code)] = r; });
+    const keep = [], mineNew = [];
+    theirs.forEach(r => { const k = asK(r.code); if (!(k in B)) { if (!(k in M)) keep.push(r); return; } if (!(k in M)) return; if (asSame(M[k], B[k])) keep.push(r); });   // others' new classes; untouched classes in their latest form; classes removed here are dropped
+    mine.forEach(r => { const k = asK(r.code); if (k in B && asSame(r, B[k]) && k in T) return; if (k in B && asSame(r, B[k]) && !(k in T)) return; mineNew.push(r); });   // classes added or changed on this page
+    return keep.concat(mineNew);
+  };
+  const asApi = api;
+  api = async function (action, payload) {
+    const p = payload || {}, slot = action === 'save_settings' && p.settings && p.settings.assign ? p.settings : action === 'save_assign' && p.assign ? p : null;
+    if (!slot) return asApi(action, payload);
+    let theirs; try { const j = await asApi('settings'); if (!j || !j.ok || !j.settings) throw 0; theirs = ((j.settings.assign || {}).rows) || []; }
+    catch (e) { return { ok: false, error: 'could not read the latest classes on the server, so nothing was saved' }; }
+    const mine = slot.assign.rows || [], rows = asMerge(mine, theirs), extra = JSON.stringify(rows) !== JSON.stringify(mine);
+    slot.assign = Object.assign({}, slot.assign, { rows });
+    const j = await asApi(action, p);
+    if (j && j.ok) { asBase = asClone(((j.settings || {}).assign || slot.assign).rows); if (extra) setTimeout(() => { SET.assign = Object.assign({}, SET.assign, { rows: asBase }); fillAssign(); }, 0); }
+    return j;
+  };
+  const asFill = fillAssign;
+  fillAssign = function () { asBase = asClone(((SET.assign || {}).rows) || []); return asFill.apply(this, arguments); };
+}
+
 /* ---------------- boot ---------------- */
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { stopAudio(); const p = curPart(); if (S.status === 'running' && p && p.kind === 'listening' && document.body.classList.contains('exam')) renderAudio(p); return; } if (document.visibilityState === 'visible') { S.lastTick = Date.now(); if (S.pending && CONFIG.API_URL) send(); if (S.status === 'running' && S.phase === 'run' && document.body.classList.contains('exam')) keepAwake(); } });
 window.addEventListener('pagehide', () => { stopAudio(); if (S.status !== 'running') return; const ta = $('#ta'), p = curPart(); if (ta && p && p.kind === 'writing') S.writing[p.id] = ta.value; save(); });
