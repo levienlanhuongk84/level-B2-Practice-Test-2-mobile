@@ -1085,6 +1085,7 @@ const gdNow = () => Date.now() + GD.off;
 const gdDeadline = sid => { const d = GD.cfg && GD.cfg[String(sid || '').trim().toUpperCase()]; return d ? new Date(d).getTime() : 0; };
 const gdLast = () => Math.max(0, ...Object.values(GD.cfg || {}).map(d => new Date(d).getTime()));
 const gdHm = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+const gdNgay = t => { const v = new Date(new Date(t).getTime() + 7 * 3600000); return gdHm(t) + ' ' + ['Chủ nhật', 'thứ Hai', 'thứ Ba', 'thứ Tư', 'thứ Năm', 'thứ Sáu', 'thứ Bảy'][v.getUTCDay()] + ' ' + String(v.getUTCDate()).padStart(2, '0') + '/' + String(v.getUTCMonth() + 1).padStart(2, '0') + '/' + v.getUTCFullYear(); };   // students see the date too (teacher, 18/12/2026)
 const gdOn = () => !!GD.url && !gdStaff() && (S.status === 'running' || (S.status === 'done' && gdNow() < gdDeadline(S.sid)));
 (() => { const st = document.createElement('style'); st.textContent = `
 body.gd-on{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -1241,7 +1242,7 @@ document.addEventListener('click', async e => {   // before the page's own Start
   if (!got) { alert('Chưa kết nối được máy chủ. Kiểm tra mạng rồi bấm Start lại.'); return; }
   const dl = gdDeadline(sid);
   if (!dl) { alert('Lớp ' + sid + ' chưa có giờ đóng bài nên chưa vào thi được. Báo giáo viên đặt giờ đóng trong Class assignments.'); return; }
-  if (gdNow() >= dl) { alert('Bài thi của lớp ' + sid + ' đã khoá lúc ' + gdHm(dl) + '.'); gdNote(); return; }
+  if (gdNow() >= dl) { alert('Bài thi của lớp ' + sid + ' đã khoá lúc ' + gdNgay(dl) + '.'); gdNote(); return; }
   store.set('gd-vid', 'v' + rnd(10)); GD.ev = { copy: 0, paste: 0, away: 0, shot: 0 }; store.set('gd-ev', GD.ev); GD.evSent = '';
   if (await gdFace('login', { name, sid }) !== 'ok') return;
   GD.ok = true; const s = $('#btn-start'); if (s) s.click(); setTimeout(() => { GD.ok = false; }, 30000);
@@ -1249,7 +1250,7 @@ document.addEventListener('click', async e => {   // before the page's own Start
 function gdNote() {
   const b = $('#btn-start'); if (!b) return; let n = $('#gd-note'); if (!n) { n = document.createElement('div'); n.id = 'gd-note'; b.parentElement.insertBefore(n, b); }
   const sid = ($('#f-sid') || {}).value || '', dl = gdDeadline(sid), shut = dl && gdNow() >= dl;
-  const h = (dl ? '<b>' + (shut ? 'Lớp ' + esc(sid) + ' đã khoá lúc ' + gdHm(dl) + '.' : 'Link khoá lúc ' + gdHm(dl) + '.') + '</b>' : '') + (shut ? '' : (dl ? '<br>' : '') + 'Cần camera và micro: chụp ảnh xác nhận khi vào thi và trong phần Speaking');
+  const h = (dl ? '<b>' + (shut ? 'Lớp ' + esc(sid) + ' đã khoá lúc ' + gdNgay(dl) + '.' : 'Link khoá lúc ' + gdNgay(dl) + '.') + '</b>' : '') + (shut ? '' : (dl ? '<br>' : '') + 'Cần camera và micro: chụp ảnh xác nhận khi vào thi và trong phần Speaking');
   if (n.dataset.h !== h) { n.innerHTML = h; n.dataset.h = h; }
 }
 
@@ -1311,7 +1312,7 @@ function gdHold() {
     ['#r-review', '#r-writing', '#rv'].forEach(q => { const el = $(q); if (el && el.innerHTML) el.innerHTML = ''; });
     $$('details.fold').forEach(d => { if (/sample|possible lines/i.test((d.querySelector('summary') || {}).textContent || '')) d.remove(); });
     const st = $('#r-status'); if (st && !n) { n = document.createElement('div'); n.id = 'gd-hold'; st.after(n); }
-    if (n) n.textContent = 'Đáp án, giải thích và bài mẫu mở sau khi lớp hết giờ' + (dl ? ' (' + gdHm(dl) + ')' : '') + '.';
+    if (n) n.textContent = 'Đáp án, giải thích và bài mẫu mở sau khi lớp hết giờ' + (dl ? ' (' + gdNgay(dl) + ')' : '') + '.';
   } else if (GD.held) { GD.held = false; if (n) n.remove(); if (typeof TAB === 'undefined' || TAB === 'results') _gdResults(); }
 }
 
