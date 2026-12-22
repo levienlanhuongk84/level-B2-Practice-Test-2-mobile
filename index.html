@@ -1086,7 +1086,6 @@ const gdDeadline = sid => { const d = GD.cfg && GD.cfg[String(sid || '').trim().
 const gdLast = () => Math.max(0, ...Object.values(GD.cfg || {}).map(d => new Date(d).getTime()));
 const gdHm = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 const gdNgay = t => { const v = new Date(new Date(t).getTime() + 7 * 3600000); return gdHm(t) + ' ' + ['Chủ nhật', 'thứ Hai', 'thứ Ba', 'thứ Tư', 'thứ Năm', 'thứ Sáu', 'thứ Bảy'][v.getUTCDay()] + ' ' + String(v.getUTCDate()).padStart(2, '0') + '/' + String(v.getUTCMonth() + 1).padStart(2, '0') + '/' + v.getUTCFullYear(); };   // students see the date too (teacher, 18/12/2026)
-const gdOwn = () => typeof A !== 'undefined' && !!A && A.role === 'admin' && A.own === true;   // the owner = the first administrator (server: mt_owner)
 const gdOn = () => !!GD.url && !gdStaff() && (S.status === 'running' || (S.status === 'done' && gdNow() < gdDeadline(S.sid)));
 (() => { const st = document.createElement('style'); st.textContent = `
 body.gd-on{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -1105,10 +1104,6 @@ body.gd-on #gd-wm{display:block}
 #gd-box button{width:100%;min-height:48px;border:0;border-radius:12px;background:#613087;color:#fff;font:700 17px system-ui,sans-serif;cursor:pointer;margin-top:8px}#gd-box button[disabled]{opacity:.45}#gd-box button.gh{background:#efe7f5;color:#613087}
 #gd-note,#gd-hold{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#fff4d6;color:#4a3300;border:1px solid #f0cf7a;font-size:15px;line-height:1.5}#gd-hold{margin:12px 0 0}
 .gd-st{border-top:1px solid var(--line,#ddd);padding:12px 0}.gd-ph{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.gd-ph figure{margin:0;width:120px;font-size:12px;line-height:1.35}.gd-ph img{width:120px;height:120px;object-fit:cover;border-radius:10px;display:block;cursor:zoom-in}.gd-st audio{width:100%;max-width:460px;display:block;margin:4px 0 10px}
-details.gd-st{padding:0}details.gd-st>summary{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:9px 4px;cursor:pointer;list-style:none}details.gd-st>summary::-webkit-details-marker{display:none}details.gd-st>summary::before{content:'▸';color:var(--muted,#777)}details.gd-st[open]>summary::before{content:'▾'}details.gd-st>div{padding:0 4px 12px 22px}
-.gd-au{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 16px}.gd-cls{margin:10px 0;font-weight:600}.gd-cls label{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.gd-cls select{min-height:40px;width:auto;max-width:100%}
-details.gd-st>summary .sub,.lv-ctl .sub{margin:0}.as-locked input:disabled,.as-locked select:disabled{background:#f3eefb;color:#6b5a80}
-#subs-tbl tr[hidden]{display:none}.tbl-wrap.gd-box{max-height:65vh;overflow:auto}.gd-box thead th{position:sticky;top:0;z-index:1;background:#fff}
 .fo-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-top:1px solid var(--line,#ddd)}.fo-row b{display:block;font-size:17px}.fo-row small{display:block;color:var(--muted,#6b6075);font-size:14px;line-height:1.5}.fo-row .btn{flex:none;min-width:112px}.fo-row .btn[disabled]{opacity:.5}#sk-nav span[data-fo]{cursor:pointer}
 @media print{body.gd-on *{display:none!important}}`; document.head.appendChild(st);
   const d = document.createElement('div'); d.innerHTML = '<div id="gd-wm"></div><div id="gd-veil"></div><div id="gd-modal" role="dialog" aria-modal="true"><div id="gd-box"></div></div>';
@@ -1507,80 +1502,6 @@ if (GD.url) {
   }, 10000);
 }
 
-/* ---------- staff: one class at a time (teacher, 22/12/2026): submissions, photos, recordings and AI speaking marks share one class picker ---------- */
-const clsKey = c => String(c || '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();   // "CK2-41 Phía Nam" = "CK2-41 phía Nam"
-const CLS = { cur: null, photos: [], on: [] };
-const clsIs = sid => clsKey(sid) === CLS.cur;
-function clsList() {
-  const m = new Map(), add = (sid, n, at) => { const k = clsKey(sid); let o = m.get(k); if (!o) m.set(k, o = { k, label: String(sid || '').trim() || '(no class)', n: 0, at: 0 }); o.n += n; o.at = Math.max(o.at, at || 0); };
-  (((SET || {}).assign || {}).rows || []).forEach(r => add(r.code, 0)); RAW.forEach(r => add(r.sid, 1, +new Date(r.submittedAt))); CLS.photos.forEach(r => add(r.sid, 0, +new Date(r.created_at)));
-  const L = [...m.values()].sort((a, b) => b.at - a.at || a.label.localeCompare(b.label, 'vi'));
-  if (!L.some(o => o.k === CLS.cur)) CLS.cur = L.length ? L[0].k : '';   // the class that worked last
-  return L;
-}
-function clsFill() {
-  const L = clsList(), h = L.map(o => `<option value="${esc(o.k)}">${esc(o.label)} · ${o.n} submission${o.n === 1 ? '' : 's'}</option>`).join('') || '<option value="">No class yet</option>';
-  $$('.gd-cls select').forEach(x => { if (x.dataset.h !== h) { x.innerHTML = h; x.dataset.h = h; } x.value = CLS.cur; });
-}
-function clsPicker(before) {
-  const d = document.createElement('div'); d.className = 'gd-cls'; d.innerHTML = '<label>Class <select class="sel" aria-label="Class"></select></label>'; before.before(d);
-  $('select', d).onchange = e => { CLS.cur = e.target.value; clsDraw(); }; return d;
-}
-function clsDraw() { clsFill(); clsSubs(); [...CLS.on].forEach(f => f()); }
-function clsSubs() {   // the table keeps its rows and row numbers; rows of the other classes are hidden
-  const tb = $('#subs-tbl tbody'); if (!tb || !RAW.length) return; let n = 0; const tr = $$('tr', tb).filter(x => !x.classList.contains('gd-none'));
-  RAW.forEach((r, i) => { const on = clsIs(r.sid); if (tr[i]) tr[i].hidden = !on; if (on) n++; });
-  $$('.gd-none', tb).forEach(x => x.remove()); if (!n) tb.insertAdjacentHTML('beforeend', '<tr class="gd-none"><td colspan="9" class="empty">No submissions from this class yet.</td></tr>');
-}
-if (typeof renderSubs === 'function' && GD.url) {
-  const _subs = renderSubs;
-  renderSubs = function () {
-    const r = _subs.apply(this, arguments), w = $('#subs-tbl').closest('.tbl-wrap');
-    if (!w.classList.contains('gd-box')) {
-      w.classList.add('gd-box'); clsPicker(w); $('#btn-subs-csv').textContent = 'Download CSV of this class'; $('#btn-clear-all').textContent = 'Delete all results (every class)';
-      const b = document.createElement('button'); b.className = 'btn ghost sm'; b.textContent = 'CSV of every class'; b.onclick = () => downloadCsv([...RAW].sort((x, y) => clsKey(x.sid).localeCompare(clsKey(y.sid), 'vi')), CONFIG.CSV_PREFIX + '-all-attempts.csv'); $('#btn-subs-csv').after(b);
-      document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('#btn-subs-csv')) return; e.preventDefault(); e.stopImmediatePropagation(); downloadCsv(RAW.filter(x => clsIs(x.sid)), CONFIG.CSV_PREFIX + '-' + (CLS.cur || 'no-class').replace(/[^\p{L}\p{N}]+/gu, '-') + '.csv'); }, true);
-    }
-    clsDraw(); return r;
-  };
-}
-
-/* ---------- staff: photos and recordings: one line per student of the class, opened by a click, 15 students a page ---------- */
-function gdCard() {
-  const host = $('#teacher-panel'); if (!host || !GD.url || !gdStaff() || $('#gd-card')) return;
-  const c = document.createElement('div'); c.className = 'card'; c.id = 'gd-card';
-  c.innerHTML = `<h2 style="margin:0">Identity photos and Speaking recordings</h2><p class="sub">Choose a class, then click a student to see the photos and hear the recordings. Compare the photo taken at the start with the photos taken in Speaking Part 2 and at the end of Speaking. The page does not recognise faces: the decision is yours.</p><div class="lv-ctl"><button class="btn" id="gd-load">Load</button><input id="gd-find" placeholder="Find a name" aria-label="Find a name" style="min-height:40px;padding:0 10px"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gd-flag"> Only students to check</label>${isAdmin() ? '<button class="btn ghost sm" id="gd-del">Delete all photos of this test (every class)</button>' : ''}<span class="sub" id="gd-info"></span></div><div id="gd-list"></div><div class="lv-ctl" id="gd-page" hidden><button class="btn ghost sm" data-pg="-1">← Previous</button><span class="sub"></span><button class="btn ghost sm" data-pg="1">Next →</button></div>`;
-  const a = $('#live-card') || $('#teacher-panel > .card'); if (a) a.after(c); else host.prepend(c); clsPicker($('#gd-list'));
-  const post = o => fetch(GD.url, { method: 'POST', body: JSON.stringify(Object.assign({ test: CONFIG.TEST_ID, user: A.name, password: A.password }, o)) }).then(r => r.json());
-  const PER = 15; let rows = [], page = 0, shown = [], loaded = false;
-  const group = (L, f) => { const m = new Map(); L.forEach(r => { const k = f(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return [...m.values()]; };
-  const evOf = v => { const e = v.filter(r => r.kind === 'events').pop(), n = k => +((new RegExp(k + ' (\\d+)').exec(e ? e.note : '') || [])[1] || 0); return { copy: n('copy'), paste: n('paste'), away: n('left the page'), shot: n('screenshot keys') }; };
-  const sum = x => { const o = { photos: 0, recs: 0, missed: 0, copy: 0, paste: 0, away: 0, shot: 0, visits: group(x, r => r.vid) }; o.visits.forEach(v => { const e = evOf(v); ['copy', 'paste', 'away', 'shot'].forEach(k => { o[k] += e[k]; }); }); x.forEach(r => { if (r.kind === 'login' || r.kind === 'check') o.photos++; if (r.kind === 'speaking') o.recs++; if (r.kind === 'missed') o.missed++; }); return o; };
-  const visit = (x, i, n) => {
-    const ph = x.filter(r => r.kind === 'login' || r.kind === 'check'), sp = x.filter(r => r.kind === 'speaking'), ev = x.filter(r => r.kind === 'events').pop();
-    return `${n > 1 ? `<b class="sub">Sign-in ${i + 1} of ${n} · ${fmtDate(x[0].created_at)}</b>` : ''}${ev ? `<div class="sub">${esc(ev.note)}</div>` : ''}<div class="gd-ph">${ph.map(r => `<figure>${r.url ? `<img loading="lazy" src="${esc(r.url)}" alt="" data-big="${esc(r.url)}">` : '<i>deleted</i><br>'}${r.kind === 'login' ? 'Start' : r.part === 'END' ? 'End of Speaking' : r.part === 'S2' ? 'Speaking Part 2' : 'Speaking ' + esc(r.part)} · ${fmtDate(r.created_at)}${/deleted/.test(r.note) ? '<br>' + esc(r.note) : ''}</figure>`).join('')}</div><div class="gd-au">${sp.map((r, k) => `<div><span class="sub">${esc(r.part)} · ${mmss(r.sec)} · ${fmtDate(r.created_at)}${sp.slice(k + 1).some(y => y.part === r.part) ? ' · replaced by a later take' : ''}</span>${r.url ? `<audio controls preload="none" src="${esc(r.url)}"></audio>` : ''}</div>`).join('')}</div>`;
-  };
-  const draw = () => {
-    if (!loaded) return; const q = norm($('#gd-find').value), flag = $('#gd-flag').checked, all = group(rows.filter(r => clsIs(r.sid)), r => norm(r.name));
-    shown = all.map(x => ({ x, o: sum(x) })).filter(g => (!q || norm(g.x[0].name).includes(q)) && (!flag || g.o.missed || g.o.shot || g.o.copy || g.o.paste)).sort((a, b) => a.x[0].name.localeCompare(b.x[0].name, 'vi'));
-    const pages = Math.max(1, Math.ceil(shown.length / PER)); page = Math.min(Math.max(0, page), pages - 1); const chip = (n, t, k) => n ? `<span class="chip ${k}">${n} ${t}</span>` : '';
-    $('#gd-list').innerHTML = shown.slice(page * PER, page * PER + PER).map((g, i) => `<details class="gd-st" data-i="${page * PER + i}"><summary><b>${esc(g.x[0].name)}</b><span class="sub">${g.o.photos} photo${g.o.photos === 1 ? '' : 's'} · ${g.o.recs} recording${g.o.recs === 1 ? '' : 's'}${g.o.visits.length > 1 ? ' · ' + g.o.visits.length + ' sign-ins' : ''}</span>${chip(g.o.missed, 'photo check missed', 'or')}${chip(g.o.shot, 'screenshot keys', 'or')}${chip(g.o.copy, 'copy', 'mu')}${chip(g.o.paste, 'paste', 'mu')}${chip(g.o.away, 'left the page', 'mu')}</summary><div></div></details>`).join('') || '<p class="sub">No student to show in this class.</p>';
-    $('#gd-page').hidden = pages < 2; $('#gd-page span').textContent = `${page * PER + 1}–${Math.min(shown.length, page * PER + PER)} of ${shown.length}`; $$('#gd-page [data-pg]').forEach(b => { b.disabled = +b.dataset.pg < 0 ? !page : page >= pages - 1; });
-    $('#gd-info').textContent = shown.length + (shown.length === all.length ? '' : ' of ' + all.length) + ' student' + (all.length === 1 ? '' : 's') + ' in this class';
-  };
-  $('#gd-list').addEventListener('toggle', e => {   // photos and players are put in only when a student is opened; one student open at a time
-    const d = e.target; if (!d.matches || !d.matches('details.gd-st')) return; const box = d.lastElementChild; if (!d.open) { $$('audio', box).forEach(x => x.pause()); box.innerHTML = ''; return; }
-    $$('#gd-list details[open]').forEach(x => { if (x !== d) x.open = false; }); const v = shown[+d.dataset.i].o.visits; box.innerHTML = v.map((x, i) => visit(x, i, v.length)).join('');
-  }, true);
-  const load = async () => { $('#gd-info').textContent = 'Loading…'; try { const j = await post({ action: 'list' }); if (!j.ok) throw new Error(j.error); rows = CLS.photos = j.rows; loaded = true; clsFill(); draw(); } catch (e) { $('#gd-info').textContent = 'Could not load: ' + e.message; } };
-  let last = CLS.cur; const redraw = () => { if (!document.contains(c)) { CLS.on.splice(CLS.on.indexOf(redraw), 1); return; } if (last !== CLS.cur) page = 0; else if ($('#gd-list details[open]')) return; last = CLS.cur; draw(); };   // a refresh of the submissions never closes the student being checked
-  CLS.on.push(redraw); clsFill(); last = CLS.cur;
-  $('#gd-load').onclick = load; $('#gd-find').oninput = $('#gd-flag').onchange = () => { page = 0; draw(); }; $('#gd-page').onclick = e => { const b = e.target.closest('[data-pg]'); if (b) { page += +b.dataset.pg; draw(); } };
-  $('#gd-list').onclick = e => { const b = e.target.dataset.big; if (b) window.open(b, '_blank', 'noopener'); };
-  if ($('#gd-del')) $('#gd-del').onclick = async () => { if (!(await ask('Delete every identity photo of this test, in every class? Recordings and marks stay. This cannot be undone.', 'Delete photos'))) return; const j = await post({ action: 'delete_photos' }); $('#gd-info').textContent = j.ok ? j.deleted + ' photos deleted' : 'Failed: ' + j.error; if (j.ok) load(); };
-}
-if (typeof isStaff === 'function') setInterval(gdCard, 1500);
-
 /* ---------- a Speaking recording stops by itself: other tab, other part, scrolled out of view, page hidden, another recording started ---------- */
 const spRec = a => a && a.tagName === 'AUDIO' && /^blob:|\/mt-private\//.test(a.currentSrc || a.src || '');
 const spStop = but => $$('audio').forEach(a => { if (a !== but && spRec(a) && !a.paused) a.pause(); });
@@ -1682,80 +1603,6 @@ if (!FO_MOB && GD.url && typeof openGrade === 'function') {
     if (SP.rows) spDraw();
   };
   setInterval(spCard, 1500);
-}
-
-/* ---- Class assignments: a save never removes a class someone else added (teacher, 18/12/2026) ----
-   Before saving, the page reads the classes on the server and merges three lists by class code: what this page loaded (base),
-   what is on screen now (mine) and what is on the server now (theirs). A class added or changed by another teacher or tab is kept;
-   a class removed on this page is removed; a class changed on this page is saved as changed. If the server cannot be read, nothing is saved. */
-if (CONFIG.API_URL && typeof fillAssign === 'function' && typeof collectAssign === 'function') {   // computer page only: the phone app has no Class assignments card
-  const asK = c => String(c || '').normalize('NFC').trim().toUpperCase(), asClone = a => JSON.parse(JSON.stringify(a || []));
-  let asBase = asClone(((SET.assign || {}).rows) || []);
-  const asSame = (mine, old) => !!old && Object.keys(mine).every(k => JSON.stringify(mine[k]) === JSON.stringify(old[k]));
-  const asMerge = (mine, theirs) => {
-    const B = {}, T = {}, M = {}; asBase.forEach(r => { B[asK(r.code)] = r; }); theirs.forEach(r => { T[asK(r.code)] = r; }); mine.forEach(r => { M[asK(r.code)] = r; });
-    const keep = [], mineNew = [];
-    theirs.forEach(r => { const k = asK(r.code); if (!(k in B)) { if (!(k in M)) keep.push(r); return; } if (!(k in M)) return; if (asSame(M[k], B[k])) keep.push(r); });   // others' new classes; untouched classes in their latest form; classes removed here are dropped
-    mine.forEach(r => { const k = asK(r.code); if (k in B && asSame(r, B[k]) && k in T) return; if (k in B && asSame(r, B[k]) && !(k in T)) return; mineNew.push(r); });   // classes added or changed on this page
-    return keep.concat(mineNew);
-  };
-  const asApi = api;
-  api = async function (action, payload) {
-    const p = payload || {}, slot = action === 'save_settings' && p.settings && p.settings.assign ? p.settings : action === 'save_assign' && p.assign ? p : null;
-    if (!slot) return asApi(action, payload);
-    const B0 = {}, M0 = {}, sent = slot.assign.rows || [], own = gdOwn(), scr = $$('#as-rows .as-row').map(x => [asK($('.as-code', x).value), x.dataset.saved || '']);
-    asBase.forEach(r => { B0[asK(r.code)] = r; }); sent.forEach(r => { M0[asK(r.code)] = r; });
-    const still = k => scr.some(x => x[0] === k || (!x[0] && x[1] === k));   // its row is still on screen, only half filled in: never a deletion
-    const removed = own ? Object.keys(B0).filter(k => !M0[k] && !still(k)) : [], changed = Object.keys(M0).filter(k => !B0[k] || (own && !asSame(M0[k], B0[k])));   // the server applies only these two lists (mt_assign_strict)
-    let theirs; try { const j = await asApi('settings'); if (!j || !j.ok || !j.settings) throw 0; theirs = ((j.settings.assign || {}).rows) || []; }
-    catch (e) { return { ok: false, error: 'could not read the latest classes on the server, so nothing was saved' }; }
-    const mine = own ? sent.concat(asBase.filter(r => { const k = asK(r.code); return !M0[k] && still(k); })) : asBase.concat(sent.filter(r => !B0[asK(r.code)])), rows = asMerge(mine, theirs), extra = JSON.stringify(rows) !== JSON.stringify(mine);
-    slot.assign = Object.assign({}, slot.assign, { rows, changed, removed });
-    const j = await asApi(action, p);
-    if (j && j.ok) { asBase = asClone(((j.settings || {}).assign || slot.assign).rows); $$('#as-rows .as-row').forEach(x => { const k = asK($('.as-code', x).value); if (asBase.some(r => asK(r.code) === k)) x.dataset.saved = k; }); if (extra && !scr.some(x => !x[0])) setTimeout(() => { SET.assign = Object.assign({}, SET.assign, { rows: asBase }); fillAssign(); }, 0); }
-    return j;
-  };
-  const asFill = fillAssign;
-  fillAssign = function () { asBase = asClone(((SET.assign || {}).rows) || []); const r = asFill.apply(this, arguments); asRole(); return r; };
-
-  /* ---- who may do what (teacher, 22/12/2026): only the owner edits or deletes a saved class. Administrators and teachers add classes and
-     keep every other right they had. A new class of theirs is saved when they press Save, not while they type, because it is locked afterwards.
-     The server applies the same rule to tests with mt_tests.assign_strict. ---- */
-  const asFresh = () => $$('#as-rows .as-row[data-fresh]');
-  function asRole() {
-    const box = $('#as-rows'); if (!box || !isStaff()) return; const own = gdOwn(); $('#as-add').hidden = false; $('#as-save').hidden = false;
-    let n = $('#as-own-note'); if (!n) { n = document.createElement('p'); n.id = 'as-own-note'; n.className = 'note-box'; n.style.margin = '0 0 12px'; box.before(n); }
-    n.textContent = own ? 'You are the owner: only you can edit or delete a saved class. Your changes are stored automatically.' : 'You can add a class. Check the code, parts, minutes and closing time, then press Save assignments. Once saved, a class can be edited or deleted only by the owner.';
-    const t = $('#as-teacher-note'); if (t) t.hidden = true; const h = $('#admin-assign > p.sub'); if (h) h.innerHTML = h.innerHTML.replace(' Changes are saved automatically.', '');   // the note says how saving works for this account
-  }
-  const oRow = addAssignRow;
-  addAssignRow = function (r) {
-    oRow.apply(this, arguments); const row = $$('#as-rows .as-row').pop(); if (!row) return; const code = (r || {}).code, own = gdOwn(); if (code) row.dataset.saved = asK(code); else row.dataset.fresh = 1;
-    if (own) return; row.classList.toggle('as-locked', !!code);
-    if (code) { $$('input, select, button', row).forEach(el => { el.disabled = true; }); $('[data-as-del]', row).hidden = true; $$('.chip', row).forEach(c => { if (/^Set by/.test(c.textContent)) { c.classList.remove('gd'); c.textContent = c.textContent.replace(' · locked', '') + ' · only the owner can change it'; } }); }
-  };
-  const oSched = scheduleAssignSave;
-  scheduleAssignSave = function () {
-    if (gdOwn() || !asFresh().length) return oSched.apply(this, arguments);
-    assignHints(); const st = $('#as-status'); st.hidden = false; st.className = 'status'; st.lastElementChild.textContent = 'Not saved yet. Press Save assignments.';
-  };
-  const oSave = saveSettings;
-  saveSettings = async function () {
-    const r = await oSave.apply(this, arguments), f = asFresh(); if (!gdOwn() && f.length && f.every(x => asBase.some(b => asK(b.code) === asK($('.as-code', x).value)))) fillAssign();   // saved: locked from now on
-    return r;
-  };
-  document.addEventListener('click', async e => {   // deleting a class is confirmed first
-    const b = e.target.closest && e.target.closest('[data-as-del]'); if (!b || b.dataset.yes) return; const row = b.closest('.as-row'), k = row.dataset.saved; if (!k || !asBase.some(r => asK(r.code) === k)) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if (!gdOwn()) return;
-    if (await ask('Delete the class ' + $('.as-code', row).value.trim() + '? It disappears from the class list of the test. Submissions already sent stay.', 'Delete the class')) { b.dataset.yes = 1; b.click(); }
-  }, true);
-  const oTeach = renderTeacher;
-  renderTeacher = function () {
-    const r = oTeach.apply(this, arguments); if (!isStaff()) return r; const me = A, tell = () => { if (isAdmin() && $('#t-role')) $('#t-role').textContent = me.own ? 'Owner · full access' : 'Administrator · full access, except editing or deleting a saved class'; };
-    if (isAdmin() && me.own === undefined) { me.own = null; asApi('staff_list').then(j => { me.own = !!(j && j.ok && j.owner); }, () => { me.own = undefined; }).then(() => { if (A !== me) return; tell(); if ($('#as-rows') && !asFresh().length) fillAssign(); }); }
-    else if (isAdmin()) tell();
-    asRole(); return r;
-  };
 }
 
 /* ---------------- boot ---------------- */
