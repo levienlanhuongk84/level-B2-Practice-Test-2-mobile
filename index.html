@@ -344,7 +344,7 @@
 <script>
 (() => {
 'use strict';
-/* level-B2-Practice-Test-2-mobile (2026-12-15): the app version of level-B2-Practice-Test-2 for phones (copied from level-B1-Midterm-Test-mobile).
+/* level-B2-Practice-Test-2-mobile: the app version of level-B2-Practice-Test-2 for phones.
    Same test data, same class assignments and the same Supabase store (mt-api, TEST_ID) as the computer page,
    so the AI marks Writing and the teacher marks, releases and sees every attempt in one place (on the computer page).
    ?local=1 runs the page without the backend (for checks). */
@@ -1093,7 +1093,7 @@ body.gd-on textarea,body.gd-on input,body.gd-on .passage.hl-on{-webkit-user-sele
 #gd-wm{position:fixed;inset:0;z-index:9000;pointer-events:none;opacity:.11;display:none}
 body.gd-on #gd-wm{display:block}
 #gd-veil,#gd-modal{position:fixed;inset:0;z-index:9500;background:#1d1228;color:#fff;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;font:600 18px/1.5 system-ui,sans-serif}
-#gd-veil.on{display:flex}
+#gd-veil.on{display:flex}#gd-veil small{display:block;margin-top:8px;font-weight:400;font-size:15px;opacity:.9}
 #gd-modal{z-index:9600;background:rgba(29,18,40,.94);overflow:auto;align-items:flex-start}#gd-modal.on{display:flex}
 #gd-box{background:#fff;color:#2b2033;border-radius:18px;max-width:460px;width:100%;padding:20px;margin:auto;font-weight:400;font-size:16px;text-align:left}
 #gd-box h2{margin:0 0 8px;color:#613087;font-size:21px}#gd-box p{margin:0 0 10px;color:#2b2033}#gd-box p.sm{font-size:13.5px;color:#6b6075;margin:0 0 12px}
@@ -1106,7 +1106,7 @@ body.gd-on #gd-wm{display:block}
 .gd-st{border-top:1px solid var(--line,#ddd);padding:12px 0}.gd-ph{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.gd-ph figure{margin:0;width:120px;font-size:12px;line-height:1.35}.gd-ph img{width:120px;height:120px;object-fit:cover;border-radius:10px;display:block;cursor:zoom-in}.gd-st audio{width:100%;max-width:460px;display:block;margin:4px 0 10px}
 .fo-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 0;border-top:1px solid var(--line,#ddd)}.fo-row b{display:block;font-size:17px}.fo-row small{display:block;color:var(--muted,#6b6075);font-size:14px;line-height:1.5}.fo-row .btn{flex:none;min-width:112px}.fo-row .btn[disabled]{opacity:.5}#sk-nav span[data-fo]{cursor:pointer}
 @media print{body.gd-on *{display:none!important}}`; document.head.appendChild(st);
-  const d = document.createElement('div'); d.innerHTML = '<div id="gd-wm"></div><div id="gd-veil">Back to the test</div><div id="gd-modal" role="dialog" aria-modal="true"><div id="gd-box"></div></div>';
+  const d = document.createElement('div'); d.innerHTML = '<div id="gd-wm"></div><div id="gd-veil"></div><div id="gd-modal" role="dialog" aria-modal="true"><div id="gd-box"></div></div>';
   while (d.firstChild) document.body.appendChild(d.firstChild); })();
 
 /* ---------- closing time ---------- */
@@ -1285,20 +1285,54 @@ document.addEventListener('input', e => {
   gdPrev.set(el, { v: el.value, a: el.selectionStart, s: 0 });
 }, true);
 ['contextmenu', 'dragstart'].forEach(v => document.addEventListener(v, e => { if (gdOn()) e.preventDefault(); }, true));
-function gdVeil(on) { $('#gd-veil').classList.toggle('on', !!on); }
 const gdWipe = () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(' ').catch(() => {}); };
+// Screenshots (teacher, 22/12/2026). No web page can switch off the capture button of a phone or a computer. What it can do: cover the test the moment
+// a capture key, a capture gesture or a move to another window is seen, empty the clipboard, count it for the teacher, and carry the student's name,
+// class and time across the page so that a picture taken anyway shows whose screen it was.
+let gdHoldTo = 0, gdShotAt = 0, gdKeys = false;
+const GD_AWAY = 'Bài thi được che khi rời khỏi trang.<br><small>Bấm vào đây để làm tiếp.</small>';
+function gdVeil(on, html, hold) {   // hold = ms the cover stays whatever happens; a capture cover opens only by a click
+  const v = $('#gd-veil'); if (!v) return;
+  if (!on) { if (Date.now() >= gdHoldTo) { v.classList.remove('on'); v.dataset.shot = ''; } return; }
+  if (v.dataset.shot && !hold) return;
+  const h = '<div>' + (html || GD_AWAY) + '</div>'; if (v.innerHTML !== h) v.innerHTML = h;
+  if (hold) { gdHoldTo = Date.now() + hold; v.dataset.shot = '1'; } v.classList.add('on');
+}
+function gdShot() {
+  gdKeys = false; gdWipe(); if (Date.now() - gdShotAt < 1500) return; gdShotAt = Date.now(); gdCount('shot');
+  gdVeil(true, 'Không được chụp màn hình bài thi.<br><small>Hệ thống ghi nhận thao tác chụp lần ' + GD.ev.shot + ' và báo cho giáo viên. Sau 3 giây, bấm vào đây để làm tiếp.</small>', 3000);
+}
 document.addEventListener('keydown', e => {
-  if (!gdOn() || e.repeat) return; const k = (e.key || '').toLowerCase(), c = e.ctrlKey || e.metaKey;
-  if (k === 'printscreen' || (e.metaKey && e.shiftKey)) { gdVeil(true); gdCount('shot'); if (k === 'printscreen') gdWipe(); }
+  if (!gdOn() || e.repeat) return; const k = (e.key || '').toLowerCase(), c = e.ctrlKey || e.metaKey, mod = ['meta', 'shift', 'control', 'alt', 'os'].includes(k);
+  if (k === 'printscreen') { gdShot(); return; }
+  if (e.metaKey && e.shiftKey) {   // Mac ⌘⇧3 / 4 / 5, Windows Win+Shift+S: the system may keep the last key for itself, so the page is covered as soon as the first two are down
+    if (mod) { gdKeys = true; gdVeil(true); return; }
+    if (/^(Digit[3-6]|KeyS)$/.test(e.code || '')) { e.preventDefault(); gdShot(); return; }
+    if (gdKeys) { gdKeys = false; gdVeil(false); }   // another shortcut, such as ⌘⇧← to select a line of the essay
+  }
+  if (e.ctrlKey && e.shiftKey && k === 's') { e.preventDefault(); e.stopPropagation(); gdShot(); return; }   // capture tool of Edge and Firefox
   if ((c && ['p', 's', 'u'].includes(k)) || k === 'f12' || (c && (e.shiftKey || e.altKey) && ['i', 'j', 'c'].includes(k))) { e.preventDefault(); e.stopPropagation(); gdSay('Phím này bị khoá trong khi làm bài.'); }
 }, true);
-document.addEventListener('keyup', e => { if (gdOn() && (e.key || '').toLowerCase() === 'printscreen') { gdVeil(true); gdCount('shot'); gdWipe(); } }, true);
-$('#gd-veil').addEventListener('click', () => gdVeil(false));
-window.addEventListener('blur', () => { if (gdOn() && S.status === 'running' && !GD.busy && !REC) gdVeil(true); });
-window.addEventListener('focus', () => setTimeout(() => gdVeil(false), 250));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { gdVeil(false); return; } if (gdOn() && S.status === 'running') { gdCount('away'); gdVeil(true); } });
+document.addEventListener('keyup', e => {
+  if (!gdOn()) { gdKeys = false; return; } const k = (e.key || '').toLowerCase();
+  if (k === 'printscreen') gdShot(); else if (gdKeys && ['meta', 'shift', 'os'].includes(k)) gdShot();   // both keys released and no other key seen: the system took it
+}, true);
+document.addEventListener('touchstart', e => { if (gdOn() && e.touches && e.touches.length >= 3) gdShot(); }, { capture: true, passive: true });   // three-finger capture swipe of many Android phones
+window.addEventListener('beforeprint', () => { if (gdOn()) gdVeil(true); });
+$('#gd-veil').addEventListener('click', () => { gdKeys = false; gdVeil(false); });
+window.addEventListener('blur', () => { if (!gdOn() || GD.busy || REC) return; if (gdKeys) gdShot(); else gdVeil(true); });
+window.addEventListener('focus', () => setTimeout(() => { const v = $('#gd-veil'); if (v && !v.dataset.shot) gdVeil(false); }, 250));
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { const v = $('#gd-veil'); if (v && !v.dataset.shot) gdVeil(false); return; }
+  if (gdOn()) { if (S.status === 'running') gdCount('away'); gdVeil(true); }
+});
 let gdWmText = '';
-function gdMark() { const t = (S.name || '') + ' · ' + (S.sid || ''); if (t === gdWmText) return; gdWmText = t; const c = document.createElement('canvas'); c.width = 340; c.height = 200; const x = c.getContext('2d'); x.translate(170, 100); x.rotate(-.42); x.font = '600 17px system-ui'; x.fillStyle = '#613087'; x.textAlign = 'center'; x.fillText(t, 0, 0, 320); $('#gd-wm').style.backgroundImage = 'url(' + c.toDataURL() + ')'; }
+function gdMark() {
+  let w = $('#gd-wm'); if (!w) { w = document.createElement('div'); w.id = 'gd-wm'; document.body.appendChild(w); gdWmText = ''; }   // taken out of the page: put back
+  const n = new Date(gdNow()), at = gdHm(n) + ' ' + n.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' }), t = (S.name || '') + ' · ' + (S.sid || '');
+  if (t + at === gdWmText) return; gdWmText = t + at;
+  const c = document.createElement('canvas'); c.width = 340; c.height = 200; const x = c.getContext('2d'); x.translate(170, 100); x.rotate(-.42); x.font = '600 17px system-ui'; x.fillStyle = '#613087'; x.textAlign = 'center'; x.fillText(t, 0, -4, 320); x.font = '600 14px system-ui'; x.fillText(at, 0, 16, 320); w.style.backgroundImage = 'url(' + c.toDataURL() + ')';
+}
 
 /* ---------- answers stay closed until the class closes ---------- */
 const _gdResults = renderResults;
